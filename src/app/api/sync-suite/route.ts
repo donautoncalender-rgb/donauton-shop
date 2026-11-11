@@ -152,10 +152,12 @@ export async function GET() {
       // For merchandise products, genre is mapped from category_description, else work.genre
       const productGenre = category === 'Merch' ? (work.category_description || 'Accessoires') : (work.genre || null);
 
-      // Extract sizes and colors for merchandise attributes
+      // Extract sizes and colors for merchandise attributes or ticket questions for tickets
       let sizesJson = null;
       let colorsJson = null;
-      if (work.attributes_json) {
+      if (category === 'Tickets' || type === 'ticket') {
+        sizesJson = work.attributes_json || null;
+      } else if (work.attributes_json) {
         try {
           const attributes = JSON.parse(work.attributes_json);
           if (Array.isArray(attributes)) {
@@ -259,7 +261,7 @@ export async function GET() {
           publisher: work.partner_name || "Donauton",
           instrumentation: work.instrumentation || null,
           isExternal: Boolean(work.is_external),
-          variantsJson,
+          variantsJson: (category === 'Tickets' || type === 'ticket') ? (work.attributes_json || null) : variantsJson,
           partsListJson: work.parts_list_json || null,
           trackListJson: work.track_list_json || null
         },
@@ -292,7 +294,7 @@ export async function GET() {
           publisher: work.partner_name || "Donauton",
           instrumentation: work.instrumentation || null,
           isExternal: Boolean(work.is_external),
-          variantsJson,
+          variantsJson: (category === 'Tickets' || type === 'ticket') ? (work.attributes_json || null) : variantsJson,
           partsListJson: work.parts_list_json || null,
           trackListJson: work.track_list_json || null
         }

@@ -44,12 +44,70 @@ export default function CheckoutClient({ paypalClientId, turnstileSiteKey, shipp
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
 
   const [attendeeNames, setAttendeeNames] = useState<Record<string, string[]>>({});
+  const [ticketQuestions, setTicketQuestions] = useState<Record<string, { id: string, label: string, required: boolean }[]>>({});
+  const [attendeeAnswers, setAttendeeAnswers] = useState<Record<string, Record<number, Record<string, string>>>>({});
+
   const ticketItems = items.filter((item: any) => 
     item.category === 'Tickets' || 
     item.category === 'TICKET' || 
     item.title.toLowerCase().includes('ticket')
   );
   const hasTickets = ticketItems.length > 0;
+
+  useEffect(() => {
+    if (ticketItems.length === 0) return;
+    const ids = ticketItems.map((item: any) => item.id).filter(Boolean).join(',');
+    if (!ids) return;
+
+    fetch(`/api/tickets/questions?ids=${encodeURIComponent(ids)}`)
+      .then(res => res.json())
+      .then(data => {
+        if (data && data.questions) {
+          setTicketQuestions(data.questions);
+        }
+      })
+      .catch(err => console.error("Failed to fetch ticket questions:", err));
+  }, [items]);
+
+  const validateTicketQuestions = (): boolean => {
+    for (const item of ticketItems) {
+      const questions = ticketQuestions[item.id] || [];
+      for (let idx = 0; idx < item.quantity; idx++) {
+        for (const q of questions) {
+          if (q.required) {
+            const ans = attendeeAnswers[item.id]?.[idx]?.[q.label];
+            if (!ans || !ans.trim()) {
+              alert(`Bitte beantworten Sie die Pflichtfrage "${q.label}" für Ticket #${idx + 1} (${item.title}).`);
+              return false;
+            }
+          }
+        }
+      }
+    }
+    return true;
+  };
+
+  const getAttendeePayload = (itemId: string, quantity: number) => {
+    const names = attendeeNames[itemId] || [];
+    const payload = [];
+
+    for (let idx = 0; idx < quantity; idx++) {
+      const name = names[idx]?.trim() || '';
+      const answers = attendeeAnswers[itemId]?.[idx] || {};
+      const formattedNotes = Object.entries(answers)
+        .filter(([_, v]) => typeof v === 'string' && v.trim().length > 0)
+        .map(([label, val]) => `${label}: ${val.trim()}`)
+        .join(' | ');
+
+      payload.push({
+        name,
+        answers,
+        notes: formattedNotes
+      });
+    }
+
+    return payload;
+  };
 
   useEffect(() => {
     const initialNames: Record<string, string[]> = {};
@@ -179,6 +237,11 @@ export default function CheckoutClient({ paypalClientId, turnstileSiteKey, shipp
       alert('Bitte bestätigen Sie, dass Sie kein Roboter sind.');
       return;
     }
+
+    if (!validateTicketQuestions()) {
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -189,7 +252,7 @@ export default function CheckoutClient({ paypalClientId, turnstileSiteKey, shipp
           formData,
           items: items.map((item: any) => ({
             ...item,
-            attendeeNames: attendeeNames[item.id] || []
+            attendeeNames: getAttendeePayload(item.id, item.quantity)
           })),
           totals: { subtotal: cartTotal, shipping: shippingCost, total: grandTotal },
           paymentStatus: paymentStatus,
@@ -352,43 +415,89 @@ export default function CheckoutClient({ paypalClientId, turnstileSiteKey, shipp
               </p>
               
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                {ticketItems.map((item: any) => (
-                  <div key={item.id} style={{ borderLeft: '4px solid #f56565', paddingLeft: '1rem', marginBottom: '1rem' }}>
-                    <div style={{ fontWeight: 700, color: '#2d3748', marginBottom: '0.8rem', fontSize: '1rem' }}>
-                      {item.title} ({item.quantity} {item.quantity === 1 ? 'Ticket' : 'Tickets'})
+                {ticketItems.map((item: any) => {
+                  const questions = ticketQuestions[item.id] || [];
+                  return (
+                    <div key={item.id} style={{ borderLeft: '4px solid #f56565', paddingLeft: '1rem', marginBottom: '1rem' }}>
+                      <div style={{ fontWeight: 700, color: '#2d3748', marginBottom: '0.8rem', fontSize: '1rem' }}>
+                        {item.title} ({item.quantity} {item.quantity === 1 ? 'Ticket' : 'Tickets'})
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                        {Array.from({ length: item.quantity }).map((_, idx) => (
+                          <div key={idx} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', backgroundColor: 'white', padding: '0.9rem', borderRadius: '8px', border: '1px solid #fed7d7' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                              <label style={{ fontSize: '0.8rem', fontWeight: 700, color: '#2d3748' }}>
+                                Ticket #{idx + 1} - Name des Besuchers / Teilnehmers
+                              </label>
+                              <input 
+                                type="text"
+                                placeholder={`${formData.firstName} ${formData.lastName || 'Besteller'} (Standard)`}
+                                value={attendeeNames[item.id]?.[idx] || ''}
+                                onChange={(e) => {
+                                  const newNames = [...(attendeeNames[item.id] || [])];
+                                  newNames[idx] = e.target.value;
+                                  setAttendeeNames(prev => ({
+                                    ...prev,
+                                    [item.id]: newNames
+                                  }));
+                                }}
+                                style={{ 
+                                  width: '100%', 
+                                  padding: '0.75rem', 
+                                  border: '1px solid #cbd5e0', 
+                                  borderRadius: '6px', 
+                                  fontSize: '0.95rem',
+                                  backgroundColor: 'white'
+                                }}
+                              />
+                            </div>
+
+                            {questions.length > 0 && (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginTop: '0.5rem', paddingTop: '0.6rem', borderTop: '1px dashed #feb2b2' }}>
+                                <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#c53030', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                  Zusatzfragen für Ticket #{idx + 1}:
+                                </div>
+                                {questions.map(q => (
+                                  <div key={q.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                                    <label style={{ fontSize: '0.8rem', fontWeight: 600, color: '#4a5568' }}>
+                                      {q.label} {q.required && <span style={{ color: '#e53e3e', fontWeight: 800 }}>*</span>}
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={attendeeAnswers[item.id]?.[idx]?.[q.label] || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setAttendeeAnswers(prev => ({
+                                          ...prev,
+                                          [item.id]: {
+                                            ...(prev[item.id] || {}),
+                                            [idx]: {
+                                              ...(prev[item.id]?.[idx] || {}),
+                                              [q.label]: val
+                                            }
+                                          }
+                                        }));
+                                      }}
+                                      placeholder={`Ihre Angabe zu „${q.label}“...`}
+                                      style={{
+                                        width: '100%',
+                                        padding: '0.65rem',
+                                        border: '1px solid #cbd5e0',
+                                        borderRadius: '6px',
+                                        fontSize: '0.9rem',
+                                        backgroundColor: '#fffaf0'
+                                      }}
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
-                      {Array.from({ length: item.quantity }).map((_, idx) => (
-                        <div key={idx} style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-                          <label style={{ fontSize: '0.8rem', fontWeight: 600, color: '#4a5568' }}>
-                            Ticket #{idx + 1} - Name des Besuchers
-                          </label>
-                          <input 
-                            type="text"
-                            placeholder={`${formData.firstName} ${formData.lastName || 'Besteller'} (Standard)`}
-                            value={attendeeNames[item.id]?.[idx] || ''}
-                            onChange={(e) => {
-                              const newNames = [...(attendeeNames[item.id] || [])];
-                              newNames[idx] = e.target.value;
-                              setAttendeeNames(prev => ({
-                                ...prev,
-                                [item.id]: newNames
-                              }));
-                            }}
-                            style={{ 
-                              width: '100%', 
-                              padding: '0.8rem', 
-                              border: '1px solid #cbd5e0', 
-                              borderRadius: '6px', 
-                              fontSize: '0.95rem',
-                              backgroundColor: 'white'
-                            }}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}
@@ -509,6 +618,9 @@ export default function CheckoutClient({ paypalClientId, turnstileSiteKey, shipp
                       alert("Bitte legen Sie ein Passwort für Ihr neues Kundenkonto fest.");
                       return actions.reject();
                     }
+                    if (!validateTicketQuestions()) {
+                      return actions.reject();
+                    }
                     return actions.resolve();
                   }}
                   createOrder={async (data, actions) => {
@@ -521,7 +633,7 @@ export default function CheckoutClient({ paypalClientId, turnstileSiteKey, shipp
                           formData,
                           items: items.map((item: any) => ({
                             ...item,
-                            attendeeNames: attendeeNames[item.id] || []
+                            attendeeNames: getAttendeePayload(item.id, item.quantity)
                           })),
                           totals: { subtotal: cartTotal, shipping: shippingCost, total: grandTotal },
                           paymentStatus: 'pending'
