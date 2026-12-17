@@ -265,6 +265,7 @@ export default async function ProductDetail({ params }: { params: Promise<{ slug
           <div className="buy-box-container no-print">
             <ProductBuyBox product={{
               id: product.id.toString(),
+              suiteWorkId: (product as any).suiteWorkId || null,
               title: product.title,
               price: product.price,
               image: image,
@@ -276,7 +277,10 @@ export default async function ProductDetail({ params }: { params: Promise<{ slug
               sku: product.sku,
               category: product.category,
               discountPercent: product.discountPercent || 0,
-              badge: product.badge
+              badge: product.badge,
+              accessConfigJson: (product as any).accessConfigJson || null,
+              digitalPartsJson: (product as any).digitalPartsJson || null,
+              hasCompletePackageAsset: Boolean((product as any).hasCompletePackageAsset)
             }} />
           </div>
 

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import AudioPreviewModal from '../../../components/AudioPreviewModal';
 import ScorePreviewModal from '../../../components/ScorePreviewModal';
 import SimpleBuyBox from '../../../components/SimpleBuyBox';
+import ProductBuyBox from '../../../components/ProductBuyBox';
 import ActionButtons from '../../../components/ActionButtons';
 import ProductGallery from '../../../components/ProductGallery';
 import ProductDetailsList from '../../../components/ProductDetailsList';
@@ -237,19 +238,43 @@ export default async function ProductDetail({ params }: { params: Promise<{ slug
           </div>
 
           {/* BUY BOX */}
-          <SimpleBuyBox 
-            product={{
-              id: product.id,
-              title: product.title,
-              price: product.price,
-              image: image,
-              stockStatus: product.stockStatus,
-              category: product.category,
-              discountPercent: product.discountPercent || 0,
-              badge: product.badge
-            }}
-            selectedVariant="Buch"
-          />
+          {product.hasDigitalDownload || (product as any).accessConfigJson ? (
+            <ProductBuyBox
+              product={{
+                id: product.id.toString(),
+                suiteWorkId: (product as any).suiteWorkId || null,
+                title: product.title,
+                price: product.price,
+                image: image,
+                stockStatus: product.stockStatus,
+                hasDigitalDownload: product.hasDigitalDownload,
+                digitalPrice: product.digitalPrice,
+                publisher: product.publisher,
+                variantsJson: product.variantsJson,
+                sku: product.sku,
+                category: product.category,
+                discountPercent: product.discountPercent || 0,
+                badge: product.badge,
+                accessConfigJson: (product as any).accessConfigJson || null,
+                digitalPartsJson: (product as any).digitalPartsJson || null,
+                hasCompletePackageAsset: Boolean((product as any).hasCompletePackageAsset),
+              }}
+            />
+          ) : (
+            <SimpleBuyBox 
+              product={{
+                id: product.id,
+                title: product.title,
+                price: product.price,
+                image: image,
+                stockStatus: product.stockStatus,
+                category: product.category,
+                discountPercent: product.discountPercent || 0,
+                badge: product.badge
+              }}
+              selectedVariant="Buch"
+            />
+          )}
 
         </div>
       </div>

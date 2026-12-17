@@ -36,7 +36,7 @@ export async function syncOrderDetails(
       const productIds = order.items.map((oi) => oi.productId).filter(Boolean) as string[];
       const dbProducts = await prisma.product.findMany({
         where: { id: { in: productIds } },
-        select: { id: true, sku: true, wooId: true, category: true, variantsJson: true },
+        select: { id: true, sku: true, wooId: true, category: true, variantsJson: true, suiteWorkId: true },
       });
       const skuMap: Record<string, string> = {};
       const categoryMap: Record<string, string> = {};
@@ -97,7 +97,21 @@ export async function syncOrderDetails(
             }
           }
 
+          let parsedSelectedParts: any = undefined;
+          if ((oi as any).selectedPartsJson) {
+            try {
+              parsedSelectedParts = JSON.parse((oi as any).selectedPartsJson);
+            } catch {}
+          }
+          let parsedAccessVerification: any = undefined;
+          if ((oi as any).accessVerificationJson) {
+            try {
+              parsedAccessVerification = JSON.parse((oi as any).accessVerificationJson);
+            } catch {}
+          }
+
           return {
+            work_id: product?.suiteWorkId || undefined,
             sku: itemSku,
             title: (oi.variant && oi.variant !== 'Digital') ? `${oi.title} - ${oi.variant.replace(/,\s*/g, ' - ')}` : oi.title,
             quantity: oi.quantity,
@@ -105,6 +119,8 @@ export async function syncOrderDetails(
             unit_price_net: oi.price / divisor,
             tax_rate_percent: taxRatePercent,
             attendee_names: oi.attendeeNames ? JSON.parse(oi.attendeeNames) : [],
+            selected_parts: parsedSelectedParts,
+            access_verification: parsedAccessVerification,
           };
         }),
         totals: {

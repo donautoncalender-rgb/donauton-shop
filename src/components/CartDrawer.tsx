@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import { useCart } from '../context/CartContext';
+import { useCart, getCartItemKey } from '../context/CartContext';
 import Link from 'next/link';
 
 export default function CartDrawer() {
@@ -77,14 +77,17 @@ export default function CartDrawer() {
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-              {items.map((item) => (
-                <div key={`${item.id}-${item.variant}`} style={{ display: 'flex', gap: '1rem' }}>
+              {items.map((item) => {
+                const itemKey = getCartItemKey(item);
+                const isDigital = item.variant === 'Digital';
+                return (
+                <div key={itemKey} style={{ display: 'flex', gap: '1rem' }}>
                   <img src={item.image} alt={item.title} style={{ width: '80px', height: '110px', objectFit: 'cover', borderRadius: '4px' }} />
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                       <h4 style={{ margin: '0 0 0.2rem 0', fontSize: '1rem' }}>{item.title}</h4>
                       <button 
-                        onClick={() => removeFromCart(item.id, item.variant)}
+                        onClick={() => removeFromCart(item.id, item.variant, itemKey)}
                         aria-label="Entfernen"
                         style={{ background: 'none', border: 'none', color: 'var(--text-light)', cursor: 'pointer', padding: '2px' }}
                       >
@@ -94,26 +97,44 @@ export default function CartDrawer() {
                     {item.publisher && item.publisher !== 'Donauton' && (
                       <div style={{ fontSize: '0.75rem', color: '#888', marginTop: '-0.1rem', marginBottom: '0.2rem' }}>Verlag: {item.publisher}</div>
                     )}
-                    <span style={{ fontSize: '0.85rem', color: 'var(--text-light)', marginBottom: '0.8rem' }}>{item.variant}</span>
+                    <span style={{ fontSize: '0.85rem', color: 'var(--text-light)', marginBottom: '0.35rem' }}>
+                      {isDigital
+                        ? item.selectedParts && item.selectedParts.length > 0
+                          ? `PDF Download • Stimmen (${item.selectedParts.length}): ${item.selectedParts.map((p) => p.instrument).join(', ')}`
+                          : 'PDF Download • Komplettpaket'
+                        : item.variant}
+                    </span>
+                    {item.accessVerification && (
+                      <div style={{ fontSize: '0.75rem', background: '#ecfdf5', color: '#065f46', border: '1px solid #a7f3d0', borderRadius: '4px', padding: '3px 6px', marginBottom: '0.6rem', fontWeight: 600 }}>
+                        ✓ {item.accessVerification.organizationName || item.accessVerification.groupName} (ID: {item.accessVerification.code})
+                      </div>
+                    )}
                     
                     <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       {/* Quantity Control */}
-                      <div style={{ display: 'flex', alignItems: 'center', border: '1px solid var(--border)', borderRadius: '4px' }}>
-                        <button 
-                          onClick={() => updateQuantity(item.id, item.variant, item.quantity - 1)}
-                          style={{ background: 'none', border: 'none', padding: '0.3rem 0.6rem', color: 'var(--text)', cursor: 'pointer' }}
-                        >-</button>
-                        <span style={{ width: '30px', textAlign: 'center', fontSize: '0.9rem' }}>{item.quantity}</span>
-                        <button 
-                          onClick={() => updateQuantity(item.id, item.variant, item.quantity + 1)}
-                          style={{ background: 'none', border: 'none', padding: '0.3rem 0.6rem', color: 'var(--text)', cursor: 'pointer' }}
-                        >+</button>
-                      </div>
-                      <span style={{ fontWeight: 600, color: 'var(--primary)' }}>{(item.price * item.quantity).toFixed(2).replace('.', ',')} €</span>
+                      {isDigital ? (
+                        <span style={{ fontSize: '0.8rem', color: 'var(--text-light)', fontWeight: 600 }}>1× Lizenz</span>
+                      ) : (
+                        <div style={{ display: 'flex', alignItems: 'center', border: '1px solid var(--border)', borderRadius: '4px' }}>
+                          <button 
+                            onClick={() => updateQuantity(item.id, item.variant, item.quantity - 1, itemKey)}
+                            style={{ background: 'none', border: 'none', padding: '0.3rem 0.6rem', color: 'var(--text)', cursor: 'pointer' }}
+                          >-</button>
+                          <span style={{ width: '30px', textAlign: 'center', fontSize: '0.9rem' }}>{item.quantity}</span>
+                          <button 
+                            onClick={() => updateQuantity(item.id, item.variant, item.quantity + 1, itemKey)}
+                            style={{ background: 'none', border: 'none', padding: '0.3rem 0.6rem', color: 'var(--text)', cursor: 'pointer' }}
+                          >+</button>
+                        </div>
+                      )}
+                      <span style={{ fontWeight: 600, color: 'var(--primary)' }}>
+                        {item.price === 0 ? 'Kostenlos (0,00 €)' : `${(item.price * item.quantity).toFixed(2).replace('.', ',')} €`}
+                      </span>
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

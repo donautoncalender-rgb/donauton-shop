@@ -2,8 +2,22 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
+export interface CartAccessVerification {
+  groupId: string;
+  groupName: string;
+  code: string;
+  organizationName?: string | null;
+}
+
+export interface CartSelectedPart {
+  id: string;
+  instrument: string;
+}
+
 export interface CartItem {
   id: string;
+  cartKey?: string;
+  suiteWorkId?: string | null;
   title: string;
   price: number;
   quantity: number;
@@ -12,6 +26,20 @@ export interface CartItem {
   publisher?: string | null;
   sku?: string | null;
   category?: string | null;
+  selectedParts?: CartSelectedPart[] | null;
+  accessVerification?: CartAccessVerification | null;
+}
+
+export function getCartItemKey(item: Pick<CartItem, 'id' | 'variant' | 'selectedParts' | 'cartKey'>): string {
+  if (item.cartKey) return item.cartKey;
+  const partsSig =
+    item.selectedParts && item.selectedParts.length > 0
+      ? item.selectedParts
+          .map((p) => p.id)
+          .sort()
+          .join(',')
+      : 'COMPLETE';
+  return `${item.id}::${item.variant}::${partsSig}`;
 }
 
 interface CartContextType {
@@ -21,8 +49,8 @@ interface CartContextType {
   closeCart: () => void;
   toggleCart: () => void;
   addToCart: (item: CartItem) => void;
-  removeFromCart: (id: string, variant: string) => void;
-  updateQuantity: (id: string, variant: string, quantity: number) => void;
+  removeFromCart: (id: string, variant: string, cartKey?: string) => void;
+  updateQuantity: (id: string, variant: string, quantity: number, cartKey?: string) => void;
   cartTotal: number;
   cartCount: number;
   clearCart: () => void;
@@ -34,7 +62,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
 
-  // Load from localeStorage initially
+  // Load from localStorage initially
   useEffect(() => {
     try {
       const stored = localStorage.getItem('donauton_cart');
@@ -54,31 +82,45 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const toggleCart = () => setIsCartOpen((prev) => !prev);
 
   const addToCart = (newItem: CartItem) => {
+    const incomingKey = getCartItemKey(newItem);
+    const normalizedItem: CartItem = { ...newItem, cartKey: incomingKey };
+
     setItems((prevItems) => {
-      // Check if item exactly matches ID and Variant
-      const existing = prevItems.find((i) => i.id === newItem.id && i.variant === newItem.variant);
+      const existing = prevItems.find((i) => getCartItemKey(i) === incomingKey);
       if (existing) {
-        return prevItems.map((i) => 
-          i.id === newItem.id && i.variant === newItem.variant 
-            ? { ...i, quantity: i.quantity + newItem.quantity }
+        // Digital items remain quantity 1 (update credentials/selection in-place)
+        if (normalizedItem.variant === 'Digital') {
+          return prevItems.map((i) =>
+            getCartItemKey(i) === incomingKey ? { ...normalizedItem, quantity: 1 } : i
+          );
+        }
+        return prevItems.map((i) =>
+          getCartItemKey(i) === incomingKey
+            ? { ...i, quantity: i.quantity + normalizedItem.quantity }
             : i
         );
       }
-      return [...prevItems, newItem];
+      return [...prevItems, normalizedItem];
     });
-    // Removed auto-open cart: let components handle notifications
   };
 
-  const removeFromCart = (id: string, variant: string) => {
-    setItems((prevItems) => prevItems.filter((i) => !(i.id === id && i.variant === variant)));
-  };
-
-  const updateQuantity = (id: string, variant: string, quantity: number) => {
-    if (quantity < 1) return;
-    setItems((prevItems) => 
-      prevItems.map((i) => 
-        i.id === id && i.variant === variant ? { ...i, quantity } : i
+  const removeFromCart = (id: string, variant: string, cartKey?: string) => {
+    setItems((prevItems) =>
+      prevItems.filter((i) =>
+        cartKey ? getCartItemKey(i) !== cartKey : !(i.id === id && i.variant === variant)
       )
+    );
+  };
+
+  const updateQuantity = (id: string, variant: string, quantity: number, cartKey?: string) => {
+    if (quantity < 1) return;
+    setItems((prevItems) =>
+      prevItems.map((i) => {
+        const match = cartKey ? getCartItemKey(i) === cartKey : i.id === id && i.variant === variant;
+        if (!match) return i;
+        if (i.variant === 'Digital') return { ...i, quantity: 1 };
+        return { ...i, quantity };
+      })
     );
   };
 
@@ -93,10 +135,21 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const cartCount = items.reduce((count, item) => count + item.quantity, 0);
 
   return (
-    <CartContext.Provider value={{
-      items, isCartOpen, openCart, closeCart, toggleCart,
-      addToCart, removeFromCart, updateQuantity, cartTotal, cartCount, clearCart
-    }}>
+    <CartContext.Provider
+      value={{
+        items,
+        isCartOpen,
+        openCart,
+        closeCart,
+        toggleCart,
+        addToCart,
+        removeFromCart,
+        updateQuantity,
+        cartTotal,
+        cartCount,
+        clearCart,
+      }}
+    >
       {children}
     </CartContext.Provider>
   );

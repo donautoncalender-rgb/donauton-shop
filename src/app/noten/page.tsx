@@ -65,7 +65,8 @@ export default async function Notenfinder() {
     category: p.category || 'Noten',
     besetzung: mainBesetzung,
     soloinstrument,
-    publisher: p.publisher || 'Donauton'
+    publisher: p.publisher || 'Donauton',
+    accessConfigJson: (p as any).accessConfigJson || null
   };
 });
 

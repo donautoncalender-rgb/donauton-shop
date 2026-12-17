@@ -53,11 +53,21 @@ export async function POST(request: Request) {
     });
     const dbProductsMap = new Map(dbProducts.map((p: any) => [p.id, p]));
 
-    // Calculate subtotal from items to prevent tampering
+    // Calculate subtotal from items to prevent tampering (+ server-side Verbands-/Gutschein-ID verification!)
     let calculatedSubtotal = 0;
-    const orderItems = items.map((item: any) => {
+    const verifiedOrderAccessMap = new Map<string, any>();
+    const orderItems: any[] = [];
+
+    for (const item of items) {
       const dbProduct: any = item.id ? dbProductsMap.get(item.id) : null;
       let finalPrice = parseFloat(item.price); // default fallback
+
+      let parsedAccessCfg: any = null;
+      if (dbProduct?.accessConfigJson) {
+        try {
+          parsedAccessCfg = JSON.parse(dbProduct.accessConfigJson);
+        } catch {}
+      }
 
       if (dbProduct) {
         if (item.variant === 'Digital') {
@@ -94,19 +104,78 @@ export async function POST(request: Request) {
         }
       }
 
+      let verifiedItemAccess: any = null;
+      const incomingAccess = item.accessVerification || null;
+      const mustVerifyAccess =
+        parsedAccessCfg?.accessMode === 'EXCLUSIVE_FREE' ||
+        Boolean(parsedAccessCfg && incomingAccess?.code);
+
+      if (mustVerifyAccess && parsedAccessCfg) {
+        const dedupKey = `${parsedAccessCfg.groupId}::${dbProduct?.id || item.id}`;
+        let cachedVerify = verifiedOrderAccessMap.get(dedupKey);
+        if (!cachedVerify) {
+          const verifyRes = await fetch(`${erpUrlBase}/api/v1/shop/access-verify`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${erpKey}`,
+            },
+            body: JSON.stringify({
+              groupId: parsedAccessCfg.groupId,
+              workId: dbProduct?.suiteWorkId || parsedAccessCfg.workId || null,
+              sku: dbProduct?.sku || item.sku || null,
+              code: incomingAccess?.code || '',
+              organizationName: incomingAccess?.organizationName || formData.companyName || null,
+            }),
+            cache: 'no-store',
+          });
+          const verifyData = await verifyRes.json();
+          if (!verifyData.valid) {
+            return NextResponse.json(
+              {
+                success: false,
+                error:
+                  verifyData.error ||
+                  `Berechtigungsprüfung für „${dbProduct?.title || item.title}“ fehlgeschlagen.`,
+              },
+              { status: 403 }
+            );
+          }
+          cachedVerify = {
+            groupId: verifyData.groupId || parsedAccessCfg.groupId,
+            groupName: verifyData.groupName || parsedAccessCfg.groupName,
+            code: verifyData.code || incomingAccess?.code,
+            organizationName:
+              verifyData.officialOrganizationName ||
+              incomingAccess?.organizationName ||
+              formData.companyName ||
+              null,
+          };
+          verifiedOrderAccessMap.set(dedupKey, cachedVerify);
+        }
+        verifiedItemAccess = cachedVerify;
+        finalPrice = 0;
+      }
+
       const itemPrice = isNaN(finalPrice) ? 0 : finalPrice;
-      calculatedSubtotal += itemPrice * parseInt(item.quantity);
-      
-      return {
+      const itemQty = item.variant === 'Digital' ? 1 : parseInt(item.quantity) || 1;
+      calculatedSubtotal += itemPrice * itemQty;
+
+      orderItems.push({
         productId: item.id || null,
         title: item.title,
         variant: item.variant || null,
         price: itemPrice,
-        quantity: parseInt(item.quantity),
+        quantity: itemQty,
         attendeeNames: item.attendeeNames ? JSON.stringify(item.attendeeNames) : null,
-        sku: item.sku || null
-      };
-    });
+        selectedPartsJson:
+          Array.isArray(item.selectedParts) && item.selectedParts.length > 0
+            ? JSON.stringify(item.selectedParts)
+            : null,
+        accessVerificationJson: verifiedItemAccess ? JSON.stringify(verifiedItemAccess) : null,
+        sku: item.sku || null,
+      });
+    }
 
     const orderItemsDb = orderItems.map(({ sku, ...rest }: any) => rest);
 
@@ -139,6 +208,11 @@ export async function POST(request: Request) {
     const calculatedTotal = calculatedSubtotal + shipping;
 
     const isPaid = calculatedTotal === 0 || (formData.payment === 'PayPal' && paymentStatus === 'paid');
+    const allVerifiedAccess = Array.from(verifiedOrderAccessMap.values());
+    const resolvedCompanyName =
+      formData.companyName?.trim() ||
+      allVerifiedAccess.find((v) => v?.organizationName)?.organizationName ||
+      null;
 
     // Create the order in database
     const order = await prisma.order.create({
@@ -148,17 +222,19 @@ export async function POST(request: Request) {
         
         firstName: formData.firstName,
         lastName: formData.lastName,
-        companyName: formData.companyName || null,
+        companyName: resolvedCompanyName,
         address: formData.address,
         zipCode: formData.zip,
         city: formData.city,
         country: formData.country || 'DE',
         email: formData.email,
         
-        paymentMethod: formData.payment,
+        paymentMethod: calculatedTotal === 0 ? 'Kostenlos' : formData.payment,
         subtotal: calculatedSubtotal,
         shippingCost: shipping,
         total: calculatedTotal,
+        accessVerificationJson:
+          allVerifiedAccess.length > 0 ? JSON.stringify(allVerifiedAccess) : null,
         
         items: {
           create: orderItemsDb
@@ -170,7 +246,7 @@ export async function POST(request: Request) {
     const host = request.headers.get('host') || 'localhost:3000';
     const baseUrl = `${protocol}://${host}`;
 
-    if (formData.payment === 'Kreditkarte') {
+    if (formData.payment === 'Kreditkarte' && calculatedTotal > 0) {
       const stripeSecretKeySetting = await prisma.shopSetting.findUnique({
         where: { key: 'stripe_secret_key' }
       });

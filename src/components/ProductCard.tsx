@@ -37,14 +37,29 @@ export default function ProductCard({ product, viewMode = 'grid' }: ProductCardP
     ? discountedPriceFloat.toFixed(2).replace('.', ',') + " €"
     : product.price;
 
+  const requiresMemberIdOnDetailPage = (() => {
+    if (product.badge === 'Exklusiv für Mitglieder') return true;
+    if (product.accessConfigJson) {
+      try {
+        const cfg = JSON.parse(product.accessConfigJson);
+        return cfg?.accessMode === 'EXCLUSIVE_FREE';
+      } catch {}
+    }
+    return false;
+  })();
+
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (requiresMemberIdOnDetailPage) {
+      window.location.href = `/${getProductRoute(product.category)}/${product.slug}`;
+      return;
+    }
     const isTicket = product.category?.toLowerCase() === 'tickets' || product.category?.toLowerCase() === 'ticket';
     addToCart({
       id: product.id.toString(),
       title: product.title,
-      price: discountedPriceFloat,
+      price: isNaN(discountedPriceFloat) ? 0 : discountedPriceFloat,
       quantity: 1,
       variant: isTicket ? 'Digital' : 'Gedruckte Ausgabe',
       image: product.image,
@@ -398,7 +413,7 @@ export default function ProductCard({ product, viewMode = 'grid' }: ProductCardP
             <circle cx="9" cy="21" r="1"></circle><circle cx="20" cy="21" r="1"></circle>
             <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path>
           </svg>
-          {product.badge === 'Ausverkauft' ? 'Ausverkauft' : 'In den Warenkorb'}
+          {product.badge === 'Ausverkauft' ? 'Ausverkauft' : (requiresMemberIdOnDetailPage ? 'Mit ID abrufen' : 'In den Warenkorb')}
         </button>
       </div>
     </div>

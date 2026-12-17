@@ -101,9 +101,27 @@ export async function GET() {
       else if (catName.includes('ticket') || type === 'ticket') category = "Tickets";
 
       // Price Formatting
+      const isExclusiveMemberFree = work.access_config?.accessMode === 'EXCLUSIVE_FREE';
       const rawPrice = parseFloat(work.end_customer_price_gross || work.base_list_price_gross || 0);
       const priceVal = rawPrice.toFixed(2).replace('.', ',');
-      const priceStr = priceVal !== '0,00' ? `${priceVal} €` : 'Auf Anfrage';
+      const priceStr =
+        isExclusiveMemberFree || (rawPrice === 0 && Boolean(work.has_digital_download))
+          ? '0,00 €'
+          : priceVal !== '0,00'
+          ? `${priceVal} €`
+          : 'Auf Anfrage';
+
+      const accessConfigJson = work.access_config ? JSON.stringify(work.access_config) : null;
+      const digitalPartsJson =
+        Array.isArray(work.digital_parts) && work.digital_parts.length > 0
+          ? JSON.stringify(work.digital_parts)
+          : null;
+      const hasCompletePackageAsset = Boolean(work.has_complete_package_asset);
+      const computedBadge = work.is_sold_out
+        ? 'Ausverkauft'
+        : isExclusiveMemberFree
+        ? 'Exklusiv für Mitglieder'
+        : null;
 
       // Composer Name
       const composerName = work.composer_person?.vorname && work.composer_person?.nachname 
@@ -241,7 +259,7 @@ export async function GET() {
           description: work.description_long || work.description_short || null,
           imageUrl: work.cover_image_path || null,
           galleryImages: work.gallery_images_json || null,
-          badge: work.is_sold_out ? 'Ausverkauft' : null,
+          badge: computedBadge,
           stockStatus: work.availability === 'IN_STOCK' ? 'instock' : 'outofstock',
           composer: composerName,
           artist: work.artist || null,
@@ -263,7 +281,11 @@ export async function GET() {
           isExternal: Boolean(work.is_external),
           variantsJson: (category === 'Tickets' || type === 'ticket') ? (work.attributes_json || null) : variantsJson,
           partsListJson: work.parts_list_json || null,
-          trackListJson: work.track_list_json || null
+          trackListJson: work.track_list_json || null,
+          suiteWorkId: work.id || null,
+          accessConfigJson,
+          digitalPartsJson,
+          hasCompletePackageAsset
         },
         create: {
           title: finalTitle,
@@ -274,7 +296,7 @@ export async function GET() {
           description: work.description_long || work.description_short || null,
           imageUrl: work.cover_image_path || null,
           galleryImages: work.gallery_images_json || null,
-          badge: work.is_sold_out ? 'Ausverkauft' : null,
+          badge: computedBadge,
           stockStatus: work.availability === 'IN_STOCK' ? 'instock' : 'outofstock',
           composer: composerName,
           artist: work.artist || null,
@@ -296,7 +318,11 @@ export async function GET() {
           isExternal: Boolean(work.is_external),
           variantsJson: (category === 'Tickets' || type === 'ticket') ? (work.attributes_json || null) : variantsJson,
           partsListJson: work.parts_list_json || null,
-          trackListJson: work.track_list_json || null
+          trackListJson: work.track_list_json || null,
+          suiteWorkId: work.id || null,
+          accessConfigJson,
+          digitalPartsJson,
+          hasCompletePackageAsset
         }
       });
     });

@@ -90,6 +90,11 @@ model Product {
   partsListJson String?
   trackListJson String?
 
+  suiteWorkId             String?
+  accessConfigJson        String?
+  digitalPartsJson        String?
+  hasCompletePackageAsset Boolean @default(false)
+
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   
@@ -116,6 +121,7 @@ model Order {
   subtotal        Float
   shippingCost    Float
   total           Float
+  accessVerificationJson String?
   
   items           OrderItem[]
   
@@ -133,6 +139,8 @@ model OrderItem {
   price           Float
   quantity        Int
   attendeeNames   String?  // JSON-encoded string array of names
+  selectedPartsJson      String?
+  accessVerificationJson String?
   
   order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product         Product? @relation(fields: [productId], references: [id], onDelete: SetNull)

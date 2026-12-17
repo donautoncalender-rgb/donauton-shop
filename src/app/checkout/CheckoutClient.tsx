@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { useCart } from '../../context/CartContext';
+import { useCart, getCartItemKey } from '../../context/CartContext';
 import Link from 'next/link';
 import { PayPalScriptProvider, PayPalButtons } from '@paypal/react-paypal-js';
 import { Turnstile } from '@marsidev/react-turnstile';
@@ -132,6 +132,12 @@ export default function CheckoutClient({ paypalClientId, turnstileSiteKey, shipp
 
   // MOCK: Check if "Session" exists and autofill
   useEffect(() => {
+    const verifiedOrgFromCart =
+      items.find((i: any) => i.accessVerification?.organizationName)?.accessVerification
+        ?.organizationName ||
+      (typeof window !== 'undefined' ? sessionStorage.getItem('donauton_verified_company') : null) ||
+      '';
+
     const savedCustomer = localStorage.getItem('donauton_customer');
     if (savedCustomer) {
       const data = JSON.parse(savedCustomer);
@@ -140,7 +146,7 @@ export default function CheckoutClient({ paypalClientId, turnstileSiteKey, shipp
         firstName: data.first_name || prev.firstName,
         lastName: data.last_name || prev.lastName,
         email: data.email || prev.email,
-        companyName: data.billing_company || data.shipping_company || prev.companyName,
+        companyName: data.billing_company || data.shipping_company || prev.companyName || verifiedOrgFromCart,
         address: data.billing_street || data.shipping_street || prev.address,
         zip: data.billing_zip || data.shipping_zip || prev.zip,
         city: data.billing_city || data.shipping_city || prev.city,
@@ -149,9 +155,11 @@ export default function CheckoutClient({ paypalClientId, turnstileSiteKey, shipp
       }));
       setIsLoggedIn(true);
     } else {
-      if (items.some((i: any) => i.variant === 'Digital')) {
-        setFormData(prev => ({ ...prev, payment: 'PayPal' }));
-      }
+      setFormData(prev => ({
+        ...prev,
+        companyName: prev.companyName || verifiedOrgFromCart,
+        payment: items.some((i: any) => i.variant === 'Digital') ? 'PayPal' : prev.payment,
+      }));
     }
   }, [items]);
 
@@ -228,12 +236,12 @@ export default function CheckoutClient({ paypalClientId, turnstileSiteKey, shipp
 
     if (formData.payment === 'PayPal' && paypalClientId && grandTotal > 0) return; // Prevent default submit for PayPal if total > 0
 
-    if (formData.payment !== 'PayPal' && formData.createAccount && !isLoggedIn && !formData.password) {
+    if ((grandTotal === 0 || formData.payment !== 'PayPal') && formData.createAccount && !isLoggedIn && !formData.password) {
       alert('Bitte lege ein Passwort für dein neues Kundenkonto fest.');
       return;
     }
 
-    if (formData.payment !== 'PayPal' && turnstileSiteKey && !turnstileToken) {
+    if ((grandTotal === 0 || formData.payment !== 'PayPal') && turnstileSiteKey && !turnstileToken) {
       alert('Bitte bestätigen Sie, dass Sie kein Roboter sind.');
       return;
     }
@@ -351,7 +359,7 @@ export default function CheckoutClient({ paypalClientId, turnstileSiteKey, shipp
             <div className="checkout-form-grid">
               <div><label style={labelStyle}>Vorname</label><input required name="firstName" value={formData.firstName} onChange={handleInputChange} type="text" style={inputStyle} /></div>
               <div><label style={labelStyle}>Nachname</label><input required name="lastName" value={formData.lastName} onChange={handleInputChange} type="text" style={inputStyle} /></div>
-              <div style={{ gridColumn: '1 / -1' }}><label style={labelStyle}>Firma (optional)</label><input name="companyName" value={formData.companyName} onChange={handleInputChange} type="text" style={inputStyle} /></div>
+              <div style={{ gridColumn: '1 / -1' }}><label style={labelStyle}>Firma / Verein (optional)</label><input name="companyName" value={formData.companyName} onChange={handleInputChange} type="text" style={inputStyle} placeholder="z. B. Musikverein Musterdorf e.V." /></div>
               <div style={{ gridColumn: '1 / -1' }}><label style={labelStyle}>Straße & Hausnummer</label><input required name="address" value={formData.address} onChange={handleInputChange} type="text" style={inputStyle} /></div>
               <div><label style={labelStyle}>PLZ</label><input required name="zip" value={formData.zip} onChange={handleInputChange} type="text" style={inputStyle} /></div>
               <div><label style={labelStyle}>Ort</label><input required name="city" value={formData.city} onChange={handleInputChange} type="text" style={inputStyle} /></div>
@@ -505,27 +513,33 @@ export default function CheckoutClient({ paypalClientId, turnstileSiteKey, shipp
           {/* Step 2 */}
           <section>
             <h2 style={{ fontSize: '1.5rem', fontWeight: 600, borderBottom: '1px solid var(--border)', paddingBottom: '1rem', marginBottom: '2rem' }}>2. Zahlungsmethode</h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <label style={paymentBoxStyle}>
-                <input type="radio" name="payment" value="PayPal" checked={formData.payment === 'PayPal'} onChange={handleInputChange} style={{ accentColor: 'var(--primary)', transform: 'scale(1.2)' }} />
-                <span style={{ fontWeight: 600, flexGrow: 1 }}>PayPal</span>
-                <img src="https://upload.wikimedia.org/wikipedia/commons/b/b5/PayPal.svg" alt="PayPal" style={{ height: '24px' }} />
-              </label>
-              <label style={paymentBoxStyle}>
-                <input type="radio" name="payment" value="Kreditkarte" checked={formData.payment === 'Kreditkarte'} onChange={handleInputChange} style={{ accentColor: 'var(--primary)', transform: 'scale(1.2)' }} />
-                <span style={{ fontWeight: 600, flexGrow: 1 }}>Kreditkarte</span>
-                <div style={{ display: 'flex', gap: '4px' }}>
-                  <img src="https://upload.wikimedia.org/wikipedia/commons/2/2a/Mastercard-logo.svg" alt="MC" style={{ height: '24px' }} />
-                  <img src="https://upload.wikimedia.org/wikipedia/commons/5/5e/Visa_Inc._logo.svg" alt="Visa" style={{ height: '24px' }} />
-                </div>
-              </label>
-              {!hasDigitalItems && (
+            {grandTotal === 0 ? (
+              <div style={{ padding: '1.25rem 1.5rem', borderRadius: '10px', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', fontWeight: 600, fontSize: '0.95rem' }}>
+                ✓ Kostenloser Download (0,00 €) – es ist keine Zahlungsart erforderlich. Sie erhalten Ihre Download-Links unmittelbar nach Abschluss per E-Mail (und in Ihrem Kundenkonto).
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                 <label style={paymentBoxStyle}>
-                  <input type="radio" name="payment" value="Rechnung" checked={formData.payment === 'Rechnung'} onChange={handleInputChange} style={{ accentColor: 'var(--primary)', transform: 'scale(1.2)' }} />
-                  <span style={{ fontWeight: 600, flexGrow: 1 }}>Kauf auf Rechnung</span>
+                  <input type="radio" name="payment" value="PayPal" checked={formData.payment === 'PayPal'} onChange={handleInputChange} style={{ accentColor: 'var(--primary)', transform: 'scale(1.2)' }} />
+                  <span style={{ fontWeight: 600, flexGrow: 1 }}>PayPal</span>
+                  <img src="https://upload.wikimedia.org/wikipedia/commons/b/b5/PayPal.svg" alt="PayPal" style={{ height: '24px' }} />
                 </label>
-              )}
-            </div>
+                <label style={paymentBoxStyle}>
+                  <input type="radio" name="payment" value="Kreditkarte" checked={formData.payment === 'Kreditkarte'} onChange={handleInputChange} style={{ accentColor: 'var(--primary)', transform: 'scale(1.2)' }} />
+                  <span style={{ fontWeight: 600, flexGrow: 1 }}>Kreditkarte</span>
+                  <div style={{ display: 'flex', gap: '4px' }}>
+                    <img src="https://upload.wikimedia.org/wikipedia/commons/2/2a/Mastercard-logo.svg" alt="MC" style={{ height: '24px' }} />
+                    <img src="https://upload.wikimedia.org/wikipedia/commons/5/5e/Visa_Inc._logo.svg" alt="Visa" style={{ height: '24px' }} />
+                  </div>
+                </label>
+                {!hasDigitalItems && (
+                  <label style={paymentBoxStyle}>
+                    <input type="radio" name="payment" value="Rechnung" checked={formData.payment === 'Rechnung'} onChange={handleInputChange} style={{ accentColor: 'var(--primary)', transform: 'scale(1.2)' }} />
+                    <span style={{ fontWeight: 600, flexGrow: 1 }}>Kauf auf Rechnung</span>
+                  </label>
+                )}
+              </div>
+            )}
           </section>
 
         </div>
@@ -536,7 +550,7 @@ export default function CheckoutClient({ paypalClientId, turnstileSiteKey, shipp
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginBottom: '2rem' }}>
             {items.map((item: any) => (
-              <div key={`${item.id}-${item.variant}`} style={{ display: 'flex', gap: '1rem' }}>
+              <div key={getCartItemKey(item)} style={{ display: 'flex', gap: '1rem' }}>
                 <div style={{ width: '60px', height: '60px', borderRadius: '8px', overflow: 'hidden', flexShrink: 0, position: 'relative' }}>
                    <img src={item.image} alt={item.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                    <div style={{ position: 'absolute', top: '-5px', right: '-5px', background: 'var(--primary)', color: 'white', width: '20px', height: '20px', borderRadius: '50%', fontSize: '0.7rem', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>{item.quantity}</div>
@@ -546,7 +560,18 @@ export default function CheckoutClient({ paypalClientId, turnstileSiteKey, shipp
                   {item.publisher && item.publisher !== 'Donauton' && (
                     <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: '0.3rem' }}>Verlag: {item.publisher}</div>
                   )}
-                  <div style={{ color: 'var(--text-light)', fontSize: '0.85rem' }}>{item.variant}</div>
+                  <div style={{ color: 'var(--text-light)', fontSize: '0.85rem' }}>
+                    {item.variant === 'Digital'
+                      ? item.selectedParts && item.selectedParts.length > 0
+                        ? `PDF Download • Stimmen: ${item.selectedParts.map((p: any) => p.instrument).join(', ')}`
+                        : 'PDF Download • Komplettpaket'
+                      : item.variant}
+                  </div>
+                  {item.accessVerification && (
+                    <div style={{ fontSize: '0.75rem', color: '#065f46', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '4px', padding: '2px 6px', marginTop: '4px', fontWeight: 600 }}>
+                      ✓ {item.accessVerification.organizationName || item.accessVerification.groupName} (ID: {item.accessVerification.code})
+                    </div>
+                  )}
                   <div style={{ fontWeight: 600, marginTop: '4px' }}>
                     {(() => {
                       const p = parseFloat(item.price as any);

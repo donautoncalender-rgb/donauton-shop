@@ -9,6 +9,7 @@ export async function GET(request: Request) {
     const email = url.searchParams.get("email");
     const orderItemId = url.searchParams.get("orderItemId");
     const assetId = url.searchParams.get("assetId");
+    const partId = url.searchParams.get("partId");
 
     if (!email || !orderItemId) {
       return NextResponse.json({ error: 'E-Mail und OrderItemId erforderlich' }, { status: 400 });
@@ -26,6 +27,7 @@ export async function GET(request: Request) {
     // Use secure-download and map orderItemId to orderId (assuming the Suite route either handles it or this is what the user intended)
     let fetchUrl = `${erpUrlBase}/api/v1/shop/secure-download?orderId=${encodeURIComponent(orderItemId)}`;
     if (assetId) fetchUrl += `&assetId=${encodeURIComponent(assetId)}`;
+    if (partId) fetchUrl += `&partId=${encodeURIComponent(partId)}`;
     
     // Add additional original params just in case they are needed for fallback
     fetchUrl += `&secret=${erpKey}&email=${encodeURIComponent(email)}`;
